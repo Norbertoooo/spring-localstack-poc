@@ -87,3 +87,84 @@ resource "aws_dynamodb_table" "pessoa_dynamodb" {
     Environment = "dev"
   }
 }
+
+resource "aws_api_gateway_rest_api" "gateway-poc" {
+  body = jsonencode({
+    openapi = "3.0.1"
+    info = {
+      title   = "gateway-poc"
+      version = "1.0"
+    }
+
+    paths = {
+      "/pessoas" = {
+        post = {
+          requestBody = {
+            required = true
+            content = {
+              "application/json" = {
+                schema = {
+                  type = "object"
+                  properties = {
+                    nome     = { type = "string" }
+                    email    = { type = "string" }
+                    telefone = { type = "string" }
+                  }
+                  required = ["nome", "email", "telefone"]
+                }
+              }
+            }
+          }
+          responses = {
+            "201" = {
+              description = "Success"
+              content = {
+                "application/json" = {
+                  schema = {
+                    type = "object"
+                    properties = {
+                      pessoaId = { type = "string" }
+                      nome     = { type = "string" }
+                      email    = { type = "string" }
+                      telefone = { type = "string" }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          x-amazon-apigateway-integration = {
+            httpMethod           = "POST"
+            payloadFormatVersion = "1.0"
+            type                 = "HTTP_PROXY"
+            uri                  = "http://host.docker.internal:8080/v1/pessoas"
+          }
+        }
+      }
+    }
+  })
+
+  name = "gateway-poc"
+
+  endpoint_configuration {
+    types = ["REGIONAL"]
+  }
+}
+
+resource "aws_api_gateway_deployment" "gateway-poc" {
+  rest_api_id = aws_api_gateway_rest_api.gateway-poc.id
+
+  triggers = {
+    redeployment = sha1(jsonencode(aws_api_gateway_rest_api.gateway-poc.body))
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "aws_api_gateway_stage" "gateway-poc" {
+  deployment_id = aws_api_gateway_deployment.gateway-poc.id
+  rest_api_id   = aws_api_gateway_rest_api.gateway-poc.id
+  stage_name    = "dev"
+}
