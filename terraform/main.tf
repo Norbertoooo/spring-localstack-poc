@@ -71,6 +71,18 @@ resource "aws_sqs_queue" "pessoa_queue" {
   }
 }
 
+resource "aws_sqs_queue" "pessoa_cadastrada_fila" {
+  name                      = "pessoa-cadastrada-fila"
+  delay_seconds             = 90
+  max_message_size          = 2048
+  message_retention_seconds = 86400
+  receive_wait_time_seconds = 10
+
+  tags = {
+    Environment = "dev"
+  }
+}
+
 resource "aws_dynamodb_table" "pessoa_dynamodb" {
   name = "pessoa"
   billing_mode   = "PROVISIONED"
@@ -88,7 +100,7 @@ resource "aws_dynamodb_table" "pessoa_dynamodb" {
   }
 }
 
-resource "aws_api_gateway_rest_api" "gateway-poc" {
+resource "aws_api_gateway_rest_api" "gateway_poc" {
   body = jsonencode({
     openapi = "3.0.1"
     info = {
@@ -149,13 +161,16 @@ resource "aws_api_gateway_rest_api" "gateway-poc" {
   endpoint_configuration {
     types = ["REGIONAL"]
   }
+  tags = {
+    Environment = "dev"
+  }
 }
 
-resource "aws_api_gateway_deployment" "gateway-poc" {
-  rest_api_id = aws_api_gateway_rest_api.gateway-poc.id
+resource "aws_api_gateway_deployment" "gateway_poc" {
+  rest_api_id = aws_api_gateway_rest_api.gateway_poc.id
 
   triggers = {
-    redeployment = sha1(jsonencode(aws_api_gateway_rest_api.gateway-poc.body))
+    redeployment = sha1(jsonencode(aws_api_gateway_rest_api.gateway_poc.body))
   }
 
   lifecycle {
@@ -163,8 +178,59 @@ resource "aws_api_gateway_deployment" "gateway-poc" {
   }
 }
 
-resource "aws_api_gateway_stage" "gateway-poc" {
-  deployment_id = aws_api_gateway_deployment.gateway-poc.id
-  rest_api_id   = aws_api_gateway_rest_api.gateway-poc.id
+resource "aws_api_gateway_stage" "gateway_poc" {
+  deployment_id = aws_api_gateway_deployment.gateway_poc.id
+  rest_api_id   = aws_api_gateway_rest_api.gateway_poc.id
   stage_name    = "dev"
+
+  tags = {
+    Environment = "dev"
+  }
+}
+
+resource "aws_sns_topic" "pessoa_cadastrada_topico" {
+  name = "pessoa-cadastrada-topico"
+
+  tags = {
+    Environment = "dev"
+  }
+}
+
+# assinatura do SNS para entregar na fila SQS
+resource "aws_sns_topic_subscription" "assinatura_pessoa_sqs" {
+  topic_arn = aws_sns_topic.pessoa_cadastrada_topico.arn
+  protocol  = "sqs"
+  endpoint  = aws_sqs_queue.pessoa_cadastrada_fila.arn
+}
+
+# permissão para o SNS enviar mensagens na fila
+resource "aws_sqs_queue_policy" "pessoa_queue_policy" {
+  queue_url = aws_sqs_queue.pessoa_cadastrada_fila.url
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "sns.amazonaws.com" }
+      Action    = "sqs:SendMessage"
+      Resource  = aws_sqs_queue.pessoa_cadastrada_fila.arn
+      Condition = {
+        ArnEquals = {
+          "aws:SourceArn" = aws_sns_topic.pessoa_cadastrada_topico.arn
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_secretsmanager_secret" "pessoa_cadastrada_secret" {
+  name = "pessoa-cadastrada-secret"
+}
+
+resource "aws_secretsmanager_secret_version" "pessoa_cadastrada_secrets" {
+  secret_id = aws_secretsmanager_secret.pessoa_cadastrada_secret.id
+
+  secret_string = jsonencode({
+    sns_pessoa_topic_arn = aws_sns_topic.pessoa_cadastrada_topico.arn
+  })
 }

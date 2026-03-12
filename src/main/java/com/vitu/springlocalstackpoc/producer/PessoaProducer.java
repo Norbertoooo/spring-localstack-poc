@@ -26,18 +26,24 @@ public class PessoaProducer {
     @Value("${sqs.queue.pessoa.name}")
     private String fila;
 
+    @Value("${producer.pessoa.ativado}")
+    private Boolean flag;
+
     @Scheduled(fixedDelay = 20000)
     public void enviarPessoa() {
-        Name nome = faker.name();
+        if (flag) {
+            Name nome = faker.name();
 
-        PessoaEntity pessoa = PessoaEntity.builder()
-                .pessoaId(UUID.randomUUID().toString())
-                .nome(nome.fullName())
-                .email(nome.firstName().concat("@gmail.com"))
-                .telefone(faker.phoneNumber().phoneNumber())
-                .build();
+            PessoaEntity pessoa = PessoaEntity.builder()
+                    .pessoaId(UUID.randomUUID().toString())
+                    .nome(nome.fullName())
+                    .email(nome.firstName().concat("@gmail.com"))
+                    .telefone(faker.phoneNumber().phoneNumber())
+                    .build();
 
-        SendResult<String> send = sqsTemplate.send(fila, objectMapper.writeValueAsString(pessoa));
-        log.info("Mensagem enviada: {}", send);
+            SendResult<String> send = sqsTemplate.send(fila, objectMapper.writeValueAsString(pessoa));
+            log.info("Mensagem enviada: {}", send);
+        }
+
     }
 }
