@@ -71,6 +71,18 @@ resource "aws_sqs_queue" "pessoa_queue" {
   }
 }
 
+resource "aws_sqs_queue" "flags-queue" {
+  name                      = "flags-queue"
+  delay_seconds             = 90
+  max_message_size          = 2048
+  message_retention_seconds = 86400
+  receive_wait_time_seconds = 10
+
+  tags = {
+    Environment = "dev"
+  }
+}
+
 resource "aws_sqs_queue" "pessoa_cadastrada_fila" {
   name                      = "pessoa-cadastrada-fila"
   delay_seconds             = 90
